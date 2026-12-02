@@ -1,6 +1,15 @@
 
 import os
+
+# Limit TensorFlow CPU thread usage before importing TensorFlow.
+os.environ.setdefault("TF_NUM_INTRAOP_THREADS", "1")
+os.environ.setdefault("TF_NUM_INTEROP_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 import uuid
+import logging
+import time
+
 import numpy as np
 import tensorflow as tf
 
@@ -11,8 +20,10 @@ from tensorflow.keras.applications.mobilenet_v2 import preprocess_input
 
 
 # --------------------------------------------------
-# FLASK CONFIGURATION
+# CONFIGURATION
 # --------------------------------------------------
+
+logging.basicConfig(level=logging.INFO)
 
 app = Flask(__name__)
 
@@ -28,150 +39,60 @@ app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024
 
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
-
 IMAGE_SIZE = (224, 224)
+
+
+# --------------------------------------------------
+# TENSORFLOW THREAD CONFIGURATION
+# --------------------------------------------------
+
+tf.config.threading.set_intra_op_parallelism_threads(1)
+tf.config.threading.set_inter_op_parallelism_threads(1)
 
 
 # --------------------------------------------------
 # LOAD MODEL
 # --------------------------------------------------
 
-print("Loading butterfly classification model...")
+print("Loading butterfly classification model...", flush=True)
 
 model = tf.keras.models.load_model(
     MODEL_PATH,
     compile=False
 )
 
-print("Model loaded successfully!")
-print("Model output shape:", model.output_shape)
+print("Model loaded successfully!", flush=True)
+print("Model output shape:", model.output_shape, flush=True)
 
 
 # --------------------------------------------------
-# CLASS NAMES
+# LOAD CLASS NAMES
 # --------------------------------------------------
 
-CLASS_NAMES = [
-    "ADONIS",
-    "AFRICAN GIANT SWALLOWTAIL",
-    "AMERICAN SNOOT",
-    "AN 88",
-    "APPOLLO",
-    "ATALA",
-    "BANDED ORANGE HELICONIAN",
-    "BANDED PEACOCK",
-    "BECKERS WHITE",
-    "BLACK HAIRSTREAK",
-    "BLUE MORPHO",
-    "BLUE SPOTTED CROW",
-    "BROWN SIPROETA",
-    "CABBAGE WHITE",
-    "CAIRNS BIRDWING",
-    "CHECQUERED SKIPPER",
-    "CHESTNUT",
-    "CLEOPATRA",
-    "CLODIUS PARNASSIAN",
-    "CLOUDED SULPHUR",
-    "COMMON BANDED AWL",
-    "COMMON WOOD-NYMPH",
-    "COPPER TAIL",
-    "CRECENT",
-    "CRIMSON PATCH",
-    "DANAID EGGFLY",
-    "EASTERN COMA",
-    "EASTERN DAPPLE WHITE",
-    "EASTERN PINE ELFIN",
-    "ELBOWED PIERROT",
-    "GOLD BANDED",
-    "GREAT EGGFLY",
-    "GREAT JAY",
-    "GREEN CELLED CATTLEHEART",
-    "GREY HAIRSTREAK",
-    "INDRA SWALLOW",
-    "IPHICLUS SISTER",
-    "JULIA",
-    "LARGE MARBLE",
-    "MALACHITE",
-    "MANGROVE SKIPPER",
-    "MESTRA",
-    "METALMARK",
-    "MILBERTS TORTOISESHELL",
-    "MONARCH",
-    "MOURNING CLOAK",
-    "ORANGE OAKLEAF",
-    "ORANGE TIP",
-    "ORCHARD SWALLOW",
-    "PAINTED LADY",
-    "PAPER KITE",
-    "PEACOCK",
-    "PINE WHITE",
-    "PIPEVINE SWALLOW",
-    "POPINJAY",
-    "PURPLE HAIRSTREAK",
-    "PURPLISH COPPER",
-    "QUESTION MARK",
-    "RED ADMIRAL",
-    "RED CRACKER",
-    "RED POSTMAN",
-    "RED SPOTTED PURPLE",
-    "SCARCE SWALLOW",
-    "SILVER SPOT SKIPPER",
-    "SLEEPY ORANGE",
-    "SOOTYWING",
-    "SOUTHERN DOGFACE",
-    "STRAITED QUEEN",
-    "TROPICAL LEAFWING",
-    "TWO BARRED FLASHER",
-    "ULYSES",
-    "VICEROY",
-    "WOOD SATYR",
-    "YELLOW SWALLOW TAIL",
-    "ZEBRA LONG WING"
-]
+if not os.path.exists(CLASS_FILE):
+    raise FileNotFoundError("classes.txt was not found.")
 
-
-def load_class_names():
-
-    if os.path.exists(CLASS_FILE):
-
-        with open(CLASS_FILE, "r", encoding="utf-8") as file:
-
-            names = [
-                line.strip()
-                for line in file
-                if line.strip()
-            ]
-
-        if len(names) != model.output_shape[-1]:
-
-            raise ValueError(
-                f"classes.txt contains {len(names)} labels, "
-                f"but the model has {model.output_shape[-1]} outputs."
-            )
-
-        return names
-
-    if len(CLASS_NAMES) == model.output_shape[-1]:
-        return CLASS_NAMES
-
-    raise ValueError(
-        "Class names do not match the model output. "
-        "Please check classes.txt."
-    )
-
-
-CLASS_NAMES = load_class_names()
+with open(CLASS_FILE, "r", encoding="utf-8") as file:
+    CLASS_NAMES = [
+        line.strip()
+        for line in file
+        if line.strip()
+    ]
 
 if len(CLASS_NAMES) != model.output_shape[-1]:
-    raise ValueError("Number of class names does not match model outputs.")
+    raise ValueError(
+        f"Found {len(CLASS_NAMES)} class names, "
+        f"but model has {model.output_shape[-1]} outputs."
+    )
+
+print(f"Loaded {len(CLASS_NAMES)} butterfly classes.", flush=True)
 
 
 # --------------------------------------------------
-# IMAGE VALIDATION
+# VALIDATE FILE
 # --------------------------------------------------
 
 def allowed_file(filename):
-
     return (
         "." in filename
         and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -184,14 +105,14 @@ def allowed_file(filename):
 
 def prepare_image(image_path):
 
-    image = Image.open(image_path).convert("RGB")
+    with Image.open(image_path) as image:
+        image = image.convert("RGB")
+        image = image.resize(IMAGE_SIZE)
 
-    image = image.resize(IMAGE_SIZE)
-
-    image_array = np.asarray(
-        image,
-        dtype=np.float32
-    )
+        image_array = np.asarray(
+            image,
+            dtype=np.float32
+        )
 
     image_array = preprocess_input(image_array)
 
@@ -204,51 +125,65 @@ def prepare_image(image_path):
 
 
 # --------------------------------------------------
-# BUTTERFLY PREDICTION
+# PREDICTION
 # --------------------------------------------------
 
 def predict_butterfly(image_path):
 
+    start_time = time.time()
+
+    print("PREDICTION: Starting image preprocessing...", flush=True)
+
     processed_image = prepare_image(image_path)
 
-    predictions = model.predict(
+    print(
+        "PREDICTION: Image preprocessing completed.",
+        flush=True
+    )
+
+    print("PREDICTION: Starting model inference...", flush=True)
+
+    # Direct inference instead of model.predict()
+    predictions = model(
         processed_image,
-        verbose=0
+        training=False
     )
 
     scores = np.asarray(
-        predictions[0],
+        predictions.numpy()[0],
         dtype=np.float64
     )
 
-    # Convert logits to probabilities when necessary
+    print("PREDICTION: Model inference completed.", flush=True)
+
+    # Convert logits to probabilities if necessary.
     if (
         np.any(scores < 0)
         or np.any(scores > 1)
         or not np.isclose(np.sum(scores), 1.0, atol=0.01)
     ):
-
         scores = tf.nn.softmax(scores).numpy()
 
-    # Find the top three predictions
     top_indices = np.argsort(scores)[-3:][::-1]
 
     predicted_index = int(top_indices[0])
 
     species = CLASS_NAMES[predicted_index]
 
-    confidence = float(
-        scores[predicted_index] * 100
-    )
+    confidence = float(scores[predicted_index] * 100)
 
     top_predictions = []
 
     for index in top_indices:
-
         top_predictions.append({
             "name": CLASS_NAMES[int(index)],
             "score": float(scores[int(index)] * 100)
         })
+
+    print(
+        f"PREDICTION: Completed in {time.time() - start_time:.2f} seconds.",
+        flush=True
+    )
 
     return species, confidence, top_predictions
 
@@ -274,8 +209,11 @@ def home():
 @app.route("/predict", methods=["POST"])
 def predict():
 
-    if "butterfly_image" not in request.files:
+    image_path = None
 
+    print("UPLOAD: Received prediction request.", flush=True)
+
+    if "butterfly_image" not in request.files:
         return render_template(
             "index.html",
             result=None,
@@ -285,7 +223,6 @@ def predict():
     file = request.files["butterfly_image"]
 
     if file.filename == "":
-
         return render_template(
             "index.html",
             result=None,
@@ -293,7 +230,6 @@ def predict():
         )
 
     if not allowed_file(file.filename):
-
         return render_template(
             "index.html",
             result=None,
@@ -313,13 +249,17 @@ def predict():
 
     try:
 
+        print("UPLOAD: Saving image...", flush=True)
+
         file.save(image_path)
 
-        # Verify the uploaded image
+        print("UPLOAD: Verifying image...", flush=True)
+
         with Image.open(image_path) as image:
             image.verify()
 
-        # Predict the butterfly species
+        print("UPLOAD: Image verification successful.", flush=True)
+
         species, confidence, top_predictions = predict_butterfly(
             image_path
         )
@@ -335,16 +275,17 @@ def predict():
             "filename": original_name
         }
 
+        print("UPLOAD: Returning prediction result.", flush=True)
+
         return render_template(
             "index.html",
             result=result,
             error=None
         )
 
-    except (UnidentifiedImageError, OSError):
+    except (UnidentifiedImageError, OSError) as error:
 
-        if os.path.exists(image_path):
-            os.remove(image_path)
+        print("IMAGE ERROR:", str(error), flush=True)
 
         return render_template(
             "index.html",
@@ -354,16 +295,22 @@ def predict():
 
     except Exception as error:
 
-        print("Prediction error:", error)
-
-        if os.path.exists(image_path):
-            os.remove(image_path)
+        logging.exception("Prediction failed")
 
         return render_template(
             "index.html",
             result=None,
             error="Unable to predict this image. Please try again."
         )
+
+    finally:
+
+        if image_path and os.path.exists(image_path):
+            try:
+                os.remove(image_path)
+                print("UPLOAD: Temporary image removed.", flush=True)
+            except OSError as error:
+                print("UPLOAD CLEANUP ERROR:", error, flush=True)
 
 
 # --------------------------------------------------
