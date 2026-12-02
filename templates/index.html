@@ -1,0 +1,330 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="Enchanted Wings - Marvels of Butterfly Species">
+
+    <title>Enchanted Wings | Marvels of Butterfly Species</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+<main class="page-container">
+
+    <!-- HEADER: FULL WIDTH ABOVE BOTH COLUMNS -->
+    <header class="site-header">
+
+        <div class="brand-icon">🦋</div>
+
+        <h1>Enchanted Wings</h1>
+
+        <h2>Marvels of Butterfly Species</h2>
+
+        <div class="title-decoration">
+            <span></span>
+            <p>Discover the beauty of butterflies</p>
+            <span></span>
+        </div>
+
+        <p class="intro-text">
+            Upload a butterfly photograph and let artificial intelligence
+            identify its species.
+        </p>
+
+    </header>
+
+
+    <!-- TWO COLUMN DASHBOARD -->
+    <section class="dashboard">
+
+        <!-- COLUMN 1: UPLOAD -->
+        <article class="card upload-card">
+
+            <div class="section-heading">
+
+                <span class="heading-icon">☁</span>
+
+                <h3>Upload an Image</h3>
+
+            </div>
+
+            <p class="card-description">
+                Choose a clear butterfly photograph to get started.
+            </p>
+
+
+            <form
+                action="{{ url_for('predict') }}"
+                method="POST"
+                enctype="multipart/form-data"
+                id="prediction-form"
+            >
+
+                <label class="drop-zone" for="butterfly-image">
+
+                    <span class="upload-illustration">🖼️</span>
+
+                    <strong id="file-name">
+                        Select a butterfly image
+                    </strong>
+
+                    <span class="drop-help">
+                        JPG, PNG or WEBP · Maximum 10 MB
+                    </span>
+
+                    <span class="browse-button">
+                        📁 Browse Files
+                    </span>
+
+                </label>
+
+
+                <input
+                    type="file"
+                    id="butterfly-image"
+                    name="butterfly_image"
+                    accept=".jpg,.jpeg,.png,.webp"
+                    required
+                >
+
+
+                <button
+                    type="submit"
+                    class="predict-button"
+                    id="predict-button"
+                >
+                    🔍 Predict Species
+                </button>
+
+                <p id="form-hint" class="form-hint"></p>
+
+            </form>
+
+
+            {% if error %}
+
+                <div class="alert" role="alert">
+                    {{ error }}
+                </div>
+
+            {% endif %}
+
+
+            <p class="privacy-note">
+                For better results, upload a clear and well-lit butterfly image.
+            </p>
+
+        </article>
+
+
+
+        <!-- COLUMN 2: BUTTERFLY ANALYSIS -->
+        <article class="card prediction-card">
+
+            <div class="section-heading">
+
+                <span class="heading-icon">✦</span>
+
+                <h3>Butterfly Analysis</h3>
+
+            </div>
+
+
+            {% if result %}
+
+
+                <!-- UPLOADED IMAGE -->
+                <div class="image-frame">
+
+                    <img
+                        src="{{ result.image_url }}"
+                        alt="Uploaded butterfly image"
+                        class="result-image"
+                    >
+
+                </div>
+
+
+                <!-- PREDICTION RESULT -->
+                <div class="prediction-summary">
+
+                    <p class="eyebrow">
+                        PREDICTED SPECIES
+                    </p>
+
+                    <h2>
+                        {{ result.species }}
+                    </h2>
+
+                    <p class="confidence">
+                        Confidence:
+                        <strong>
+                            {{ "%.2f"|format(result.confidence) }}%
+                        </strong>
+                    </p>
+
+                </div>
+
+
+                <!-- TOP THREE PREDICTIONS -->
+                <div class="top-predictions">
+
+                    <h3>Other Possible Matches</h3>
+
+                    {% for item in result.top_predictions %}
+
+                        <div class="score-row">
+
+                            <span>{{ item.name }}</span>
+
+                            <strong>
+                                {{ "%.2f"|format(item.score) }}%
+                            </strong>
+
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+
+                <p class="small-note">
+                    Confidence represents the model's prediction score
+                    and is not a guarantee of correctness.
+                </p>
+
+
+            {% else %}
+
+
+                <!-- EMPTY RESULT -->
+                <div class="empty-state">
+
+                    <div class="empty-butterfly">
+                        🦋
+                    </div>
+
+                    <h2>Your Result Will Appear Here</h2>
+
+                    <p>
+                        Upload a butterfly image and click
+                        <strong>Predict Species</strong>
+                        to view the analysis.
+                    </p>
+
+                </div>
+
+
+            {% endif %}
+
+        </article>
+
+    </section>
+
+
+
+    <!-- FOOTER -->
+    <footer class="site-footer">
+
+        <span>🦋</span>
+
+        <p>
+            Enchanted Wings
+            <span>·</span>
+            Marvels of Butterfly Species
+            <span>·</span>
+            Powered by AI
+        </p>
+
+    </footer>
+
+</main>
+
+
+<!-- FILE UPLOAD SCRIPT -->
+<script>
+
+    const fileInput = document.getElementById("butterfly-image");
+
+    const fileName = document.getElementById("file-name");
+
+    const form = document.getElementById("prediction-form");
+
+    const button = document.getElementById("predict-button");
+
+    const hint = document.getElementById("form-hint");
+
+
+    // Display selected filename
+    fileInput.addEventListener("change", function () {
+
+        const file = this.files[0];
+
+        fileName.textContent = file
+            ? file.name
+            : "Select a butterfly image";
+
+        hint.textContent = "";
+
+    });
+
+
+    // Check upload before prediction
+    form.addEventListener("submit", function (event) {
+
+        if (!fileInput.files.length) {
+
+            event.preventDefault();
+
+            hint.textContent = "Please select a butterfly image.";
+
+            return;
+
+        }
+
+        const file = fileInput.files[0];
+
+        const allowedTypes = [
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+        ];
+
+        if (!allowedTypes.includes(file.type)) {
+
+            event.preventDefault();
+
+            hint.textContent = "Please select a JPG, PNG or WEBP image.";
+
+            return;
+
+        }
+
+        if (file.size > 10 * 1024 * 1024) {
+
+            event.preventDefault();
+
+            hint.textContent = "Image size must be below 10 MB.";
+
+            return;
+
+        }
+
+        button.disabled = true;
+
+        button.textContent = "Analyzing Image...";
+
+    });
+
+</script>
+
+</body>
+</html>

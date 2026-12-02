@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Secrets
+.env
+.env.*
+
+# Temporary files
+*.log
+.DS_Store
+
+# Uploaded prediction images
+static/uploads/*
+!static/uploads/.gitkeep
