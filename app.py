@@ -1,7 +1,7 @@
 
 import os
 
-# Limit TensorFlow CPU thread usage before importing TensorFlow.
+# Limit TensorFlow CPU thread usage
 os.environ.setdefault("TF_NUM_INTRAOP_THREADS", "1")
 os.environ.setdefault("TF_NUM_INTEROP_THREADS", "1")
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -136,14 +136,10 @@ def predict_butterfly(image_path):
 
     processed_image = prepare_image(image_path)
 
-    print(
-        "PREDICTION: Image preprocessing completed.",
-        flush=True
-    )
+    print("PREDICTION: Image preprocessing completed.", flush=True)
 
     print("PREDICTION: Starting model inference...", flush=True)
 
-    # Direct inference instead of model.predict()
     predictions = model(
         processed_image,
         training=False
@@ -156,7 +152,6 @@ def predict_butterfly(image_path):
 
     print("PREDICTION: Model inference completed.", flush=True)
 
-    # Convert logits to probabilities if necessary.
     if (
         np.any(scores < 0)
         or np.any(scores > 1)
@@ -208,8 +203,6 @@ def home():
 
 @app.route("/predict", methods=["POST"])
 def predict():
-
-    image_path = None
 
     print("UPLOAD: Received prediction request.", flush=True)
 
@@ -264,17 +257,21 @@ def predict():
             image_path
         )
 
+        image_url = url_for(
+            "static",
+            filename=f"uploads/{unique_filename}"
+        )
+
         result = {
             "species": species,
             "confidence": confidence,
             "top_predictions": top_predictions,
-            "image_url": url_for(
-                "static",
-                filename=f"uploads/{unique_filename}"
-            ),
+            "image_url": image_url,
             "filename": original_name
         }
 
+        print("UPLOAD: Image saved successfully.", flush=True)
+        print("UPLOAD: Image URL:", image_url, flush=True)
         print("UPLOAD: Returning prediction result.", flush=True)
 
         return render_template(
@@ -283,9 +280,13 @@ def predict():
             error=None
         )
 
-    except (UnidentifiedImageError, OSError) as error:
+    except (UnidentifiedImageError, OSError):
 
-        print("IMAGE ERROR:", str(error), flush=True)
+        logging.exception("Invalid image uploaded")
+
+        # Remove only an invalid image.
+        if os.path.exists(image_path):
+            os.remove(image_path)
 
         return render_template(
             "index.html",
@@ -293,24 +294,19 @@ def predict():
             error="The selected file is not a valid image. Please upload a valid JPG or PNG."
         )
 
-    except Exception as error:
+    except Exception:
 
         logging.exception("Prediction failed")
+
+        # Remove the image if prediction itself fails.
+        if os.path.exists(image_path):
+            os.remove(image_path)
 
         return render_template(
             "index.html",
             result=None,
             error="Unable to predict this image. Please try again."
         )
-
-    finally:
-
-        if image_path and os.path.exists(image_path):
-            try:
-                os.remove(image_path)
-                print("UPLOAD: Temporary image removed.", flush=True)
-            except OSError as error:
-                print("UPLOAD CLEANUP ERROR:", error, flush=True)
 
 
 # --------------------------------------------------
